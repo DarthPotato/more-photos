@@ -1,4 +1,4 @@
-// More Photos 0.2 (test build): each character can keep 64 photos instead of 32.
+// More Photos 0.3 (test build): each character can keep 64 photos instead of 32.
 //
 // GTA VI 1.0.2.1 keeps every saved photo in one list of 128 entries (both characters), and refuses a new photo when
 // the current character already has 32. That limit is two instructions in the game's code:
@@ -9,7 +9,11 @@
 //   site 3, at 0x143C0BA05: the game function _0x199A58B6202B1C44, the maximum the scripts compare the count with
 //           (gamemodes and others: "count >= maximum: storage full, the next photo overwrites the last"), returns a
 //           fixed 32: mov qword ptr [rax],20h. The gallery's storage bar shows it too.
-// 0.1 changed sites 1 and 2 only: the game then saved past 32, but the scripts still said "full".
+//   site 4, at 0x1428C0D66, in the function that builds the current character's photo list for the gallery and the
+//           camera (0x1428C0D30, reached from native _0xFBD63755D7BFF6D3; the shared script loads that list): the
+//           list is made with room for exactly 32 (mov edx,20h before the array allocation at 0x140AEB590).
+// 0.1 changed sites 1 and 2 only: the game then saved past 32, but the scripts still said "full". 0.2 added site 3:
+// the gallery's bar said 64, but the gallery still listed only 32 and the camera showed 32/32 (site 4).
 // This plugin finds all three by their bytes in the loaded game, and changes 1Fh to 3Fh and 20h to 40h in memory (the
 // files on disk stay as they are). 64 each keeps both characters inside the list's 128 entries, and the list-full
 // check still guards the total. A plugin reload (Insert) puts the original bytes back; so does removing the .asi
@@ -73,6 +77,10 @@ Site g_sites[] = {
      {0x48, 0x8B, 0x46, 0x08, 0x48, 0x89, 0xF9, 0x48, 0xC7, 0x00, 0x20, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x28, 0x5F,
       0x5E, 0xE9},
      21, 10, 0x20, (uint8_t)kLimit, nullptr},
+    {"site 4 (the gallery's photo list, made with room for 32: mov edx,20h)",
+     {0xB1, 0x01, 0xE8, -1, -1, -1, -1, 0x4C, 0x8D, 0x05, -1, -1, -1, -1, 0x31, 0xC9, 0xBA, 0x20, 0x00, 0x00, 0x00, 0x89,
+      0xC6, 0xE8, -1, -1, -1, -1, 0x48, 0x8D, 0x54, 0x24, 0x28, 0x89, 0xF1, 0x48, 0x89, 0x02, 0xE8},
+     39, 17, 0x20, (uint8_t)kLimit, nullptr},
 };
 constexpr int kSites = sizeof g_sites / sizeof g_sites[0];
 
@@ -132,7 +140,7 @@ void restore() {
 }
 
 void scriptMain() {
-    logf("0.2 loaded (ViceHook %06X, game %u)", getHookVersion(), getGameVersion());
+    logf("0.3 loaded (ViceHook %06X, game %u)", getHookVersion(), getGameVersion());
     auto base = static_cast<uint8_t*>(getGameBase());
     uint8_t* text = nullptr;
     size_t size = 0;
