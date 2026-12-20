@@ -11,7 +11,13 @@ larp-more-better). Not affiliated with Rockstar Games or Take-Two.
 ## Install
 
 Needs **ViceHook 0.10.1 or newer** in your layer's mods folder
-([releases](https://github.com/0x000NULL/vicehook/releases)). Copy `MorePhotos.asi` next to `ViceHook.dll`.
+([releases](https://github.com/0x000NULL/vicehook/releases); Kerosene and ViceMenu installs already have it).
+
+- **Easiest:** download `more-photos-0.2.0.zip` from this repo's Releases, then run ViceHook's installer with it (from
+  ViceHook 0.14's release zip, in a command prompt in its folder): `install.bat -Mod path\to\more-photos-0.2.0.zip`. It puts
+  the plugin into every launcher's mods folder it finds. `install.bat -RemoveMod more-photos` takes it out again.
+- **By hand:** open the zip and copy `asi\MorePhotos.asi` into your layer's mods folder, next to `ViceHook.dll`.
+
 "More Photos: up to 64 photos per character" shows when it's on. Back up your photos first (your layer's
 `data\<id>\storage` folder: the `GA4*` and `GA8*` files).
 
