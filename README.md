@@ -2,7 +2,7 @@
 
 Up to **63 photos each for Lucia and Jason** in GTA VI story mode, in the game's own Gallery. The normal limit is 32. No extra app: use the phone's Camera and Gallery as always. The limit can be lower if other saves left many files in the shared photo folder.
 
-**0.4.2 preview** · [Published releases](https://github.com/DarthPotato/more-photos/releases) · [Source](https://github.com/DarthPotato/more-photos)
+**0.4.2 beta** · [Published releases](https://github.com/DarthPotato/more-photos/releases) · [Source](https://github.com/DarthPotato/more-photos)
 
 **When Gallery is full, the camera stops saving new shots.** If the game offers to overwrite a photo, back out. To make room, delete a picture yourself in Gallery. Other saves share those files, so deleting a photo can remove it from older saves too.
 
@@ -14,7 +14,7 @@ Up to **63 photos each for Lucia and Jason** in GTA VI story mode, in the game's
 
 ## Install
 
-You need [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7) and GTA VI 1.0.2.1. With ViceHook alone the mod does nothing. It's a beta, so copy your saves first: the folder that contains `7952987A` (normally `%LOCALAPPDATA%\larp\data`).
+You need [VISE 0.9.7 or 0.9.8](https://github.com/letilav0/VISE/releases) and GTA VI 1.0.2.1. With ViceHook alone the mod does nothing. It's a beta, so copy your saves first: the folder that contains `7952987A` (normally `%LOCALAPPDATA%\larp\data`).
 
 **With ViceMenu:**
 
@@ -35,6 +35,8 @@ The mod finds your data folder by itself, in the same places the launchers look.
 If you used the old 0.3 test version with more than 32 photos on one character, use a normal save for this beta. It doesn't read the old format.
 
 ## Testing
+
+On Vodka 0.9.2 with VISE 0.9.8, the mod restored all 93 photos from a 0.4.1 save. Lucia's Gallery loaded all 50 thumbnails. New Game wrote an empty list to the autosave and left all 186 original photo files unchanged. The first new photo after a reset passed an offline save and reload test. That step still needs an in-game restart test.
 
 In the recovery test on LMB, two missing photos left Jason with 41 visible pictures. All 41 thumbnails loaded. The last picture opened, and a new shot brought the count to 42 after restarting. Starting New Game from a save with 92 photos produced an empty, writable list and left all 184 original files unchanged. The offline tests also cover New Game, delayed files, unrelated mod data and incomplete pairs.
 
