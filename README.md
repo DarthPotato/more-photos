@@ -7,11 +7,22 @@ Keep up to **63 camera photos each for Lucia and Jason** in GTA VI story mode. U
 ## Install
 
 1. Close the game. Make a copy of your launcher's data folder somewhere safe, including both `7952987A/saves` and `7952987A/storage`.
-2. Use the Xbox Series 1.0.2.1 build on PC with [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7), its matching profiles and the bundled ViceHook bridge. The launcher must set `LARP_DATA_DIR` to the absolute path of its data folder. Standalone ViceHook lacks the per-save API. Start with an existing story save. Avoid other mods that change Gallery capacity.
-3. Extract **MorePhotos.asi** into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
-4. Open Gallery → My Photos. Check that your pictures are there before taking more. Save the game after leaving Camera. On first use, try a fresh manual slot and reload it.
+2. Use the Xbox Series 1.0.2.1 build on PC with [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7), its matching profiles and the bundled ViceHook bridge. Standalone ViceHook lacks the per-save API. Start with an existing story save. Avoid other mods that change Gallery capacity.
+3. Tell the mod where your saves are, unless your launcher already does. Find your launcher's data folder: the one that contains `7952987A`. For larp it's normally `%LOCALAPPDATA%\larp\data`. Open Command Prompt and run this with your own folder, then restart the launcher:
+
+   ```
+   setx LARP_DATA_DIR "%LOCALAPPDATA%\larp\data"
+   ```
+
+   It must be the folder your launcher really uses. With the wrong one, extra photos won't be saved.
+4. Extract **MorePhotos.asi** into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
+5. Open Gallery → My Photos. Check that your pictures are there before taking more. Save the game after leaving Camera. On first use, try a fresh manual slot and reload it.
 
 If you used the old 0.3 test version with more than 32 photos on one character, keep a separate backup and use a clean stock save for this beta. It does not import old mod formats or add unlisted files automatically.
+
+## What was tested
+
+On larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 126 photos (63 each) in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, a list of 125 back after a restart, and no photo overwritten at the limit. Not tested: deleting photos in the Gallery at the limit, Jason's Gallery with this version, and VODKA. That's why it's a beta.
 
 ## Storage and removal
 
@@ -22,6 +33,8 @@ The ordinary save keeps up to 32 photos per person. VISE saves the full list of 
 To uninstall, close the game and remove `MorePhotos.asi`. Only the stock subset will be visible. Saving without the plugin can lose the extra list. To undo a problem, close the game, move the current saves and storage to a safe place, and restore both folders from the same backup under `7952987A`. This rolls back progress to the backup date.
 
 If the count is wrong or photos are missing, exit without saving and check `vise.log` for `[MorePhotos]`. A missing or stale list, mismatched files or unavailable storage can prevent capture. Do not hot reload. The plugin stays loaded until exit.
+
+By DarthPotato, built with Claude (Anthropic's AI) and Codex (OpenAI).
 
 ## Build
 
