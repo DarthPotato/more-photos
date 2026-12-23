@@ -1,4 +1,4 @@
-// More Photos 0.4.0 for 1.0.2.1, VISE Game UI with ViceHook compatibility.
+// More Photos 0.4.1 for 1.0.2.1, VISE Game UI with ViceHook compatibility.
 #include <initializer_list>
 #include "main.h"
 #include <cassert>
@@ -246,14 +246,14 @@ BOOL APIENTRY DllMain(HMODULE self,DWORD why,LPVOID) {
         cache=static_cast<Cache*>(VirtualAlloc((void*)((uintptr_t)game-n),sizeof(Cache),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     }
     // No hot unload while the queue or a game-owned texture references this cache.
-    if(!initProfile()) {logLine("[MorePhotos] Disabled. Check LARP_DATA_DIR, saves, storage and backup permissions.");return TRUE;}
+    if(!initProfile()) {logLine("[MorePhotos] Disabled. The data folder in use was not found, or the backup failed. If your launcher keeps its data in a place of its own, set LARP_DATA_DIR to it.");return TRUE;}
     HMODULE keep;
     if(!cache || !prepare() || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
        reinterpret_cast<LPCSTR>(self),&keep) || !commit()) {
         logLine("[MorePhotos] STOP: image mismatch or no cache");
         return TRUE;
     }
-    logLine("[MorePhotos] active, up to 63 photos per character, waiting for matching VISE save");
+    logLine("[MorePhotos] 0.4.1 active, up to 63 photos per character, waiting for matching VISE save");
 
     scriptRegister(self,monitor);
     return TRUE;

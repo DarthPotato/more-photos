@@ -1,28 +1,36 @@
 # More Photos
 
-Keep up to **63 camera photos each for Lucia and Jason** in GTA VI story mode. Use the regular Camera and Gallery. Both characters have their own list. The limit can be lower if other saves have left extra files in the shared photo folder.
+Up to **63 photos each for Lucia and Jason** in GTA VI story mode, in the game's own Gallery. The normal limit is 32. No extra app: use the phone's Camera and Gallery as always. The limit can be lower if other saves left many files in the shared photo folder.
 
-**0.4.0 beta** · [Download the zip](https://github.com/DarthPotato/more-photos/releases/tag/v0.4.0) · [Source](https://github.com/DarthPotato/more-photos)
+**0.4.1 beta** · [Download](https://github.com/DarthPotato/more-photos/releases/tag/v0.4.1) · [Source](https://github.com/DarthPotato/more-photos)
 
 ## Install
 
-1. Close the game. Make a copy of your launcher's data folder somewhere safe, including both `7952987A/saves` and `7952987A/storage`.
-2. Use the Xbox Series 1.0.2.1 build on PC with [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7), its matching profiles and the bundled ViceHook bridge. Standalone ViceHook lacks the per-save API. Start with an existing story save. Avoid other mods that change Gallery capacity.
-3. Tell the mod where your saves are, unless your launcher already does. Find your launcher's data folder: the one that contains `7952987A`. For larp it's normally `%LOCALAPPDATA%\larp\data`. Open Command Prompt and run this with your own folder, then restart the launcher:
+You need [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7) and GTA VI 1.0.2.1. With ViceHook alone the mod does nothing. It's a beta, so copy your saves first: the folder that contains `7952987A` (normally `%LOCALAPPDATA%\larp\data`).
 
-   ```
-   setx LARP_DATA_DIR "%LOCALAPPDATA%\larp\data"
-   ```
+**With ViceMenu:**
 
-   It must be the folder your launcher really uses. With the wrong one, extra photos won't be saved.
-4. Open the zip and copy `asi\MorePhotos.asi` into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
-5. Open Gallery → My Photos. Check that your pictures are there before taking more. Save the game after leaving Camera. On first use, try a fresh manual slot and reload it.
+1. Download `more-photos-0.4.1.zip` to your Downloads folder and leave it zipped.
+2. In the game, open **ViceMenu > Mods > Install from a zip** and pick it.
+3. Close the game completely and start it again. The mod can't switch on while a save is loaded.
 
-If you used the old 0.3 test version with more than 32 photos on one character, keep a separate backup and use a clean stock save for this beta. It does not import old mod formats or add unlisted files automatically.
+**By hand:** close the game, open the zip and copy `asi\MorePhotos.asi` into VISE's `plugins` folder.
+
+Then load your save and check that your photos are in the Gallery before you take new ones. If the count is wrong, quit without saving.
+
+Don't reload your mods while playing (Scroll Lock, or installing another mod from the menu). If you did, restart the game before you take photos.
+
+## If it doesn't switch on
+
+The mod finds your data folder by itself, in the same places the launchers look. If your launcher keeps it somewhere else, tell the mod: open Command Prompt, run `setx LARP_DATA_DIR "D:\your\data"` with your folder, and restart the launcher. `vise.log` has a `[MorePhotos]` line that says what happened.
+
+If you used the old 0.3 test version with more than 32 photos on one character, use a normal save for this beta. It doesn't read the old format.
 
 ## What was tested
 
-On larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 126 photos (63 each) in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, a list of 125 back after a restart, and no photo overwritten at the limit. Not tested: deleting photos in the Gallery at the limit, Jason's Gallery with this version, and VODKA. That's why it's a beta.
+- larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 63 photos each in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, the longer list back after a restart, and no photo overwritten at the limit.
+- VODKA 0.9.0 with VISE 0.9.7: installed from ViceMenu, data folder found by itself, 126 photos back from the save and all 63 loaded in the Gallery.
+- Not tested: deleting photos in the Gallery at the limit, and Jason's full Gallery with this version.
 
 ## Storage and removal
 
