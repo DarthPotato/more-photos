@@ -1,46 +1,30 @@
 # More Photos
 
-A [ViceHook](https://github.com/0x000NULL/vicehook) plugin for GTA VI story mode: each character can keep **64**
-photos instead of 32.
+Keep up to **63 camera photos each for Lucia and Jason** in GTA VI story mode. Use the regular Camera and Gallery. Both characters have their own list. The limit can be lower if other saves have left extra files in the shared photo folder.
 
-**Status: test build (0.3).** Tested in game: photos past 32 are saved, and the gallery's storage bar counts to 64.
-Being tested: the gallery listing more than 32 (its list was made with room for 32: the fourth check, new in 0.3). Made for GTA VI 1.0.2.1 (Xbox Series build) on PC under larp and its forks (VODKA,
-larp-more-better). Not affiliated with Rockstar Games or Take-Two.
+**0.4.0 beta** · [Download the zip](https://github.com/DarthPotato/more-photos/releases/tag/v0.4.0) · [Source](https://github.com/DarthPotato/more-photos)
 
 ## Install
 
-You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.10.1 or newer (or VISE). Kerosene and ViceMenu installs already
-have ViceHook. Close the game first.
+1. Close the game. Make a copy of your launcher's data folder somewhere safe, including both `7952987A/saves` and `7952987A/storage`.
+2. Use the Xbox Series 1.0.2.1 build on PC with [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7), its matching profiles and the bundled ViceHook bridge. The launcher must set `LARP_DATA_DIR` to the absolute path of its data folder. Standalone ViceHook lacks the per-save API. Start with an existing story save. Avoid other mods that change Gallery capacity.
+3. Extract **MorePhotos.asi** into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
+4. Open Gallery → My Photos. Check that your pictures are there before taking more. Save the game after leaving Camera. On first use, try a fresh manual slot and reload it.
 
-**Easiest:** download [`more-photos-0.3.0.zip`](https://github.com/DarthPotato/more-photos/releases/latest) and drop it, still zipped, onto
-`install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+If you used the old 0.3 test version with more than 32 photos on one character, keep a separate backup and use a clean stock save for this beta. It does not import old mod formats or add unlisted files automatically.
 
-**By hand, one file:** open the zip and copy `asi\MorePhotos.asi` into
+## Storage and removal
 
-- your launcher's `mods` folder, next to `ViceHook.dll`, or
-- if you use VISE: its `plugins` folder, next to `vise_core.dll`.
+On first supported startup the plugin copies saves and storage into `MorePhotos-backup-v1` under the data folder. It leaves that snapshot alone on later runs. Keep a separate recent backup too. Your pictures are files shared by several slots. Deleting one can affect older saves.
 
-**Remove:** delete `MorePhotos.asi`, or run `install.bat -RemoveMod more-photos`.
+The ordinary save keeps up to 32 photos per person. VISE saves the full list of IDs with that slot. Keep both saves and storage together when moving to another PC. The file index can start evicting unlisted files at 255. Each photo needs two files, so the plugin stops early when the folder is crowded. Avoid accepting an overwrite prompt at capacity.
 
-"More Photos: up to 64 photos per character" shows when it's on. Back up your photos first (your layer's
-`data\<id>\storage` folder: the `GA4*` and `GA8*` files).
+To uninstall, close the game and remove `MorePhotos.asi`. Only the stock subset will be visible. Saving without the plugin can lose the extra list. To undo a problem, close the game, move the current saves and storage to a safe place, and restore both folders from the same backup under `7952987A`. This rolls back progress to the backup date.
 
-Photos past 32 stay on disk; without the plugin the game won't take new ones
-until a character is back under 32.
-
-## How it works
-
-The game keeps every saved photo in one list of 128 entries (both characters) and caps each character at 32 in
-four places of its code. The plugin finds them by their bytes in the loaded game and raises them to 64 in memory
-(2 x 64 = the list's 128); nothing on disk changes. If the bytes aren't the ones it knows (another game build), it
-changes nothing. Details: [gta6-mod-research](https://github.com/DarthPotato/gta6-mod-research) (Photo limit).
+If the count is wrong or photos are missing, exit without saving and check `vise.log` for `[MorePhotos]`. A missing or stale list, mismatched files or unavailable storage can prevent capture. Do not hot reload. The plugin stays loaded until exit.
 
 ## Build
 
-`build.bat` (MSVC 2022 Build Tools, x64) builds `build\MorePhotos.asi` from `src\morephotos.cpp` against the ViceHook
-SDK in `sdk\`.
+Run `build.bat` from a Visual Studio 2022 x64 developer prompt. The output is `build/MorePhotos.asi`. To run the local tests, set `MOREPHOTOS_TEST_IMAGE` to your own matching executable and pass the path to a VISE v0.9.7 source checkout as the first argument to build.bat. The tests use selected routines from that image with simulated thumbnail decoding, script arrays and save provider.
 
-## License
-
-MIT (LICENSE). The ViceHook SDK in `sdk\` is MIT (`sdk/LICENSE-ViceHook`); its `natives.h` is adapted from the GTA VI
-NativeDB (CC BY 4.0), see `sdk/NOTICE-ViceHook.md`.
+The SDK folder includes ViceHook and VISE headers with their licenses. This is an independent mod, unaffiliated with Rockstar Games or Take-Two.

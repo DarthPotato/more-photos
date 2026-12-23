@@ -1,214 +1,263 @@
-// More Photos 0.3 (test build): each character can keep 64 photos instead of 32.
-//
-// GTA VI 1.0.2.1 keeps every saved photo in one list of 128 entries (both characters), and refuses a new photo when
-// the current character already has 32. That limit is two instructions in the game's code:
-//   site 1, at 0x1428C0AE6 in game_scarlett_master.exe: count this character's photos, then
-//           cmp eax,1Fh / ja <no slot>: "more than 31: no new photo";
-//   site 2, at 0x1428BD983, in the function that looks for a free photo slot: after "is the list full (80h)",
-//           count this character's photos, then cmp r9d,20h / jne <go on>: "exactly 32: no new photo".
-//   site 3, at 0x143C0BA05: the game function _0x199A58B6202B1C44, the maximum the scripts compare the count with
-//           (gamemodes and others: "count >= maximum: storage full, the next photo overwrites the last"), returns a
-//           fixed 32: mov qword ptr [rax],20h. The gallery's storage bar shows it too.
-//   site 4, at 0x1428C0D66, in the function that builds the current character's photo list for the gallery and the
-//           camera (0x1428C0D30, reached from native _0xFBD63755D7BFF6D3; the shared script loads that list): the
-//           list is made with room for exactly 32 (mov edx,20h before the array allocation at 0x140AEB590).
-// 0.1 changed sites 1 and 2 only: the game then saved past 32, but the scripts still said "full". 0.2 added site 3:
-// the gallery's bar said 64, but the gallery still listed only 32 and the camera showed 32/32 (site 4).
-// This plugin finds all three by their bytes in the loaded game, and changes 1Fh to 3Fh and 20h to 40h in memory (the
-// files on disk stay as they are). 64 each keeps both characters inside the list's 128 entries, and the list-full
-// check still guards the total. A plugin reload (Insert) puts the original bytes back; so does removing the .asi
-// and restarting.
-//
-// MorePhotos.log, next to this .asi, says what was found and changed.
-#include "natives.h"
-
-#include <cstdarg>
+// More Photos 0.4.0 for 1.0.2.1, VISE Game UI with ViceHook compatibility.
+#include <initializer_list>
+#include "main.h"
+#include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include "overflow.h"
+#include <vise/game_ui.hpp>
+#ifdef TEST_GALLERY
+#include <vise/save_blob.hpp>
+
+#endif
 
 namespace {
+using Byte = unsigned char;
+struct Row { uint32_t id, tag; };
+struct Slot { Row key; uint32_t state; };
+constexpr int N = 126; // Must fit signed imm8. Leave room for full-screen loads.
+struct Cache {
+    Slot slots[N];
+    Row request[128];
+    void (*capacity)(void*);
+    bool (*erase)(void*);
+    Row photos[overflow::Max*2];
 
-char g_logPath[MAX_PATH] = {};
-HMODULE g_module = nullptr;
-
-void logf(const char* fmt, ...) {
-    char line[512];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
-    va_end(ap);
-    if (g_logPath[0]) {
-        FILE* f = nullptr;
-        if (fopen_s(&f, g_logPath, "a") == 0 && f) {
-            SYSTEMTIME t;
-            GetLocalTime(&t);
-            fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d  %s\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
-                    line);
-            fclose(f);
-        }
-    }
-    char tagged[540];
-    snprintf(tagged, sizeof tagged, "[MorePhotos] %s", line);
-    logLine(tagged);
-}
-
-constexpr int kLimit = 64;  // photos per character; 2 x 64 = the list's 128 entries
-
-// A byte pattern: -1 is any byte. `at` is the offset of the byte to change, `was` its byte in the game.
-struct Site {
-    const char* name;
-    int pattern[64];
-    int length;
-    int at;
-    uint8_t was, now;
-    uint8_t* where;  // set when patched
 };
+static_assert(sizeof(Slot)==12 && sizeof(Row)==8);
+Byte* game;
+Cache* cache;
+volatile LONG lastRequested, lastComplete, lastError, returned, releases;
+volatile LONG gridOpen, prevented;
+constexpr unsigned maxShots=overflow::Max;
+bool readOnly();
 
-Site g_sites[] = {
-    {"site 1 (cmp eax,1Fh after counting this character's photos)",
-     {0x31, 0xC9, 0x31, 0xF6, 0xE8, -1, -1, -1, -1, 0x89, 0xC1, 0xE8, -1, -1, -1, -1, 0x83, 0xF8, 0x1F, 0x77, -1},
-     21, 18, 0x1F, (uint8_t)(kLimit - 1), nullptr},
-    {"site 2 (cmp r9d,20h in the free-slot search)",
-     {0x3D, 0x80, 0x00, 0x00, 0x00, 0x74, -1,   0x31, 0xD2, 0x4C, 0x8D, 0x05, -1,   -1,   -1,   -1,
-      0x45, 0x31, 0xC9, 0x45, 0x31, 0xD2, 0x41, 0x39, 0x4C, 0xD0, 0x04, 0x41, 0x0F, 0x94, 0xC2, 0x48,
-      0xFF, 0xC2, 0x45, 0x01, 0xD1, 0x48, 0x39, 0xD0, 0x75, -1,   0x41, 0x83, 0xF9, 0x20, 0x75, -1},
-     48, 45, 0x20, (uint8_t)kLimit, nullptr},
-    {"site 3 (the maximum the scripts and the gallery compare with: mov qword ptr [rax],20h)",
-     {0x48, 0x8B, 0x46, 0x08, 0x48, 0x89, 0xF9, 0x48, 0xC7, 0x00, 0x20, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x28, 0x5F,
-      0x5E, 0xE9},
-     21, 10, 0x20, (uint8_t)kLimit, nullptr},
-    {"site 4 (the gallery's photo list, made with room for 32: mov edx,20h)",
-     {0xB1, 0x01, 0xE8, -1, -1, -1, -1, 0x4C, 0x8D, 0x05, -1, -1, -1, -1, 0x31, 0xC9, 0xBA, 0x20, 0x00, 0x00, 0x00, 0x89,
-      0xC6, 0xE8, -1, -1, -1, -1, 0x48, 0x8D, 0x54, 0x24, 0x28, 0x89, 0xF1, 0x48, 0x89, 0x02, 0xE8},
-     39, 17, 0x20, (uint8_t)kLimit, nullptr},
-};
-constexpr int kSites = sizeof g_sites / sizeof g_sites[0];
+constexpr unsigned maxRows=maxShots*2;
 
-bool textSection(uint8_t* base, uint8_t** start, size_t* size) {
-    __try {
-        auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
-        if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
-        auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-        if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
-        IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
-        for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s) {
-            if (memcmp(s->Name, ".text", 6) == 0) {
-                *start = base + s->VirtualAddress;
-                *size = s->Misc.VirtualSize;
-                return true;
-            }
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+int lookup(const Row* key) {
+    for (int i=N-1;i>=0;--i) {
+        const auto& r=cache->slots[i].key;
+        if (r.id==key->id && r.tag==key->tag) return i;
     }
-    return false;
+    return -1;
+}
+void resetKeys() { for(auto& slot:cache->slots) slot.key={}; }
+void resetMode(int mode) { if(mode==32) resetKeys(); }
+template<class Free> int release(Free freeOne) {
+    bool ok=true;
+    for(auto& slot:cache->slots) ok &= freeOne(&slot);
+    return ok ? 0 : 2;
+}
+int releaseAll() {
+    InterlockedExchange(&gridOpen,0);
+    InterlockedIncrement(&releases);
+    return release(reinterpret_cast<bool(*)(Slot*)>(game+0x28bf4c0));
 }
 
-// Every match of the site's pattern in [start, start+size): how many, and the first.
-int findSite(const Site& site, uint8_t* start, size_t size, uint8_t** first) {
-    int count = 0;
-    const int first0 = site.pattern[0];
-    for (size_t i = 0; i + site.length <= size; ++i) {
-        if (start[i] != first0) continue;
-        bool ok = true;
-        for (int k = 1; k < site.length && ok; ++k)
-            ok = site.pattern[k] < 0 || start[i + k] == (uint8_t)site.pattern[k];
-        if (ok) {
-            if (!count) *first = start + i;
-            ++count;
-        }
+// Preserve the game's one in-flight op 6. Its downstream decode job and
+// result objects can only accept 32, regardless of the size of our cache.
+struct Batch {
+    int offset=0;
+    bool start=true;
+    int error=0;
+    template<class Load> int pump(bool first, Row* rows, int count, Load load) {
+        if(first) { offset=0; start=true; error=0; }
+        if(!rows || count<1 || count>128 || offset>=count) return 2;
+        int n=(std::min)(32,count-offset);
+        int rc=load(start,rows+offset,n);
+        start=false;
+        if(rc==1) return 1;
+        if(rc!=0) error=2;
+        offset+=n;
+        start=true;
+        return offset<count ? 1 : error;
     }
-    return count;
+} batch;
+int loadBatch(Byte* op) {
+    auto rows=*reinterpret_cast<Row**>(op+16);
+    int n=*reinterpret_cast<int*>(op+24);
+    bool first=op[32]!=0;
+    if(first) {lastRequested=n; lastComplete=0; lastError=0;}
+    int rc=batch.pump(first,rows,n,reinterpret_cast<int(*)(bool,Row*,int)>(game+0x28bef20));
+    lastComplete=batch.offset;
+    lastError=batch.error;
+    return rc;
+}
+// The camera compares this value to the number of GA4 rows. It will
+// still offer stock overwrite at the shared limit. Never count half a pair.
+unsigned limit(unsigned own, unsigned used) {
+    unsigned freePairs=used<maxRows ? (maxRows-used)/2 : 0u;
+    // The indexed directory also includes photos left by other saves.
+    unsigned files=*reinterpret_cast<volatile unsigned*>(game+0x78cdb84);
+    freePairs=(std::min)(freePairs,files<254 ? (254-files)/2 : 0u);
+
+    return (std::min)(63u,own+freePairs);
+}
+void capacity(void* frame) {
+    unsigned used=*reinterpret_cast<unsigned*>(game+0x78cdb80);
+    auto own=reinterpret_cast<unsigned(*)()>(game+0x3c31380)();
+    **reinterpret_cast<uint64_t**>(static_cast<Byte*>(frame)+8)=limit(own,used);
+}
+// Called after the stock list builder has filtered for successfully loaded IDs.
+void* readList() {
+    int tag=reinterpret_cast<int(*)(bool)>(game+0x28bf990)(true);
+    auto list=reinterpret_cast<Byte*(*)(int)>(game+0x28c0bc0)(tag);
+    returned=list ? *reinterpret_cast<int*>(list+8) : -1;
+    InterlockedExchange(&gridOpen,returned>0);
+    return list;
+}
+// Two files must fit below the game's eviction threshold, even if a prior
+// write left an odd number of files.
+bool noRoomForPair() {
+    if(!readOnly() && reinterpret_cast<unsigned(*)()>(game+0x3c31380)()>=63) return true;
+    return *reinterpret_cast<unsigned*>(game+0x78cdb80)>=maxRows-1 ||
+           *reinterpret_cast<unsigned*>(game+0x78cdb84)>=253;
+}
+// Camera overwrite can run BEFORE capture. At capacity do not send a
+// delete to the filesystem without an active loaded Gallery list.
+bool guardedErase(void* frame) {
+    if(readOnly() || (!gridOpen && noRoomForPair())) {
+        InterlockedIncrement(&prevented);
+        return false;
+    }
+    unsigned id=**reinterpret_cast<unsigned**>(frame);
+    return reinterpret_cast<bool(*)(unsigned)>(game+0x3c29510)(id);
+}
+unsigned captureCount() {
+    if(readOnly() || noRoomForPair()) return 63;
+    return reinterpret_cast<unsigned(*)()>(game+0x3c31380)();
 }
 
-bool writeByte(uint8_t* at, uint8_t value) {
-    DWORD old = 0;
-    if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) return false;
-    *at = value;
-    DWORD dummy = 0;
-    VirtualProtect(at, 1, old, &dummy);
-    FlushInstructionCache(GetCurrentProcess(), at, 1);
+struct Edit { unsigned rva, size; Byte bytes[16]; DWORD protect; };
+Edit edits[64];
+unsigned countEdits;
+bool plan(unsigned rva,const unsigned char* was,const void* now,unsigned len) {
+    if(len>16 || countEdits>=64 || memcmp(game+rva,was,len)) return false;
+    auto& e=edits[countEdits++];
+    e.rva=rva; e.size=len; memcpy(e.bytes,now,len);
     return true;
 }
+bool change(unsigned rva, Byte from, Byte to) { return plan(rva,&from,&to,1); }
+bool redirect(unsigned rva, unsigned oldTarget, void* target) {
+    int32_t old=oldTarget-(rva+4);
+    auto off=reinterpret_cast<intptr_t>(target)-reinterpret_cast<intptr_t>(game+rva+4);
+    if(off<INT32_MIN || off>INT32_MAX) return false;
+    int32_t next=static_cast<int32_t>(off);
+    return plan(rva,reinterpret_cast<Byte*>(&old),&next,4);
+}
+bool jump(unsigned rva,const char* old,void* fn) {
+    Byte code[12]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0};
+    memcpy(code+2,&fn,8);
+    return plan(rva,reinterpret_cast<const Byte*>(old),code,12);
+}
+#include "expanded.inl"
 
-void restore() {
-    for (Site& s : g_sites) {
-        if (s.where && *s.where == s.now && writeByte(s.where, s.was)) {
-            logf("%s: put back to %02Xh", s.name, s.was);
-            s.where = nullptr;
-        }
+bool prepare() {
+    countEdits=0;
+    cache->capacity=capacity;
+    cache->erase=guardedErase;
+    // Replace four unrolled loops. All other slot users compute slot+12*i.
+    if(!jump(0x2898dd0,"\x56\x57\x48\x81\xec\x38\x04\0\0\xc5\xf8\x29",(void*)lookup)
+    || !jump(0x28be910,"\x48\x83\xec\x28\x48\x8d\x0d\x45\xfc\0\x05\xe8",(void*)resetKeys)
+    || !jump(0x28bf280,"\x41\x56\x56\x57\x55\x53\x48\x83\xec\x20\x48\x8d",(void*)releaseAll)
+    || !jump(0x58207f0,"\x56\x48\x83\xec\x20\x89\xce\x48\x8d\x0d\x62\xdd",(void*)resetMode)) return false;
+    for(unsigned rva:{0x2898db0,0x2899410,0x28be1c0,0x28be2b0,0x28bf5d0,0x28bf624,0x28bf671})
+        if(!redirect(rva,0x78ce560,cache->slots)) return false;
+    if(!change(0x28bf659,32,N)) return false;
+    // The counted load request needs separate storage BEFORE photo 33.
+    // The original unrolled zeroing stores stay on the original scratch area.
+    for(unsigned rva:{0x28bdecb,0x28bdf6c})
+        if(!redirect(rva,0x78cda80,cache->request)) return false;
+    Byte op[]={0x48,0x89,0xf1,0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xd0,0x90};
+    auto pump=&loadBatch;
+    memcpy(op+5,&pump,8);
+    if(!plan(0x28bec70,(const Byte*)"\x44\x8b\x46\x18\x48\x8b\x56\x10\x8a\x4e\x20\xe8\xa0\x02\0\0",op,16)) return false;
+    // Call the limit helper inside the native's existing lock/unlock pair.
+    Byte cap[]={0x48,0x89,0xf1,0xff,0x15,0,0,0,0,0x48,0x89,0xf9,0x90,0x90};
+    int32_t disp=static_cast<int32_t>((intptr_t)&cache->capacity-(intptr_t)(game+0x3c0ba07));
+    memcpy(cap+5,&disp,4);
+    if(!plan(0x3c0b9fe,(const Byte*)"\x48\x8b\x46\x08\x48\x89\xf9\x48\xc7\x00\x20\0\0\0",cap,14)) return false;
+    Byte erase[]={0x48,0x89,0xf1,0xff,0x15,0,0,0,0,0x48,0x8b,0x4e,0x08,0x90};
+    disp=static_cast<int32_t>((intptr_t)&cache->erase-(intptr_t)(game+0x3c11897));
+    memcpy(erase+5,&disp,4);
+    if(!plan(0x3c1188e,(const Byte*)"\x48\x8b\x06\x8b\x08\xe8\x78\x7c\x01\x00\x48\x8b\x4e\x08",erase,14)) return false;
+    Byte count[]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xd0};
+    auto gate=&captureCount;
+    memcpy(count+2,&gate,8);
+    if(!plan(0x28c0ada,(const Byte*)"\xe8\xb1\xee\xff\xff\x89\xc1\xe8\x2a\0\0\0",count,12)) return false;
+    Byte list[]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xd0,0x90,0x90};
+    auto reader=&readList;
+    memcpy(list+2,&reader,8);
+    if(!plan(0x3c2eba8,(const Byte*)"\xb1\x01\xe8\xe1\x0d\xc9\xfe\x89\xc1\xe8\x0a\x20\xc9\xfe",list,14)) return false;
+    // Post-write insertion. Count stays below 256, so DL is sufficient.
+    Byte bound[]={0x80,0xfa,Byte(maxRows-1),0x90,0x0f,0x87};
+    if(!plan(0x2893b8f,(const Byte*)"\x41\x83\xfb\x1f\x0f\x87",
+             bound,6)) return false;
+    if(!expandPlan()) return false;
+
+    return change(0x28c0ae8,31,62) && change(0x28bd986,32,63) && change(0x28c0d67,32,63);
+}
+bool commit() {
+    unsigned pages=0;
+    for(;pages<countEdits;++pages) {
+        auto& e=edits[pages];
+        if(!VirtualProtect(game+e.rva,e.size,PAGE_EXECUTE_READWRITE,&e.protect)) break;
     }
+    bool ok=pages==countEdits;
+    if(ok) for(unsigned i=0;i<countEdits;++i) {
+        const auto& e=edits[i];
+        memcpy(game+e.rva,e.bytes,e.size);
+        FlushInstructionCache(GetCurrentProcess(),game+e.rva,e.size);
+    }
+    while(pages) {
+        auto& e=edits[--pages]; DWORD ignore;
+        VirtualProtect(game+e.rva,e.size,e.protect,&ignore);
+    }
+    return ok;
+}
 }
 
-void scriptMain() {
-    logf("0.3 loaded (ViceHook %06X, game %u)", getHookVersion(), getGameVersion());
-    auto base = static_cast<uint8_t*>(getGameBase());
-    uint8_t* text = nullptr;
-    size_t size = 0;
-    if (!base || !textSection(base, &text, &size)) {
-        logf("couldn't read the game image's sections (base %p): nothing changed", base);
-        showNotification("More Photos: couldn't find the game's code, nothing changed");
-        for (;;) WAIT(1000);
-    }
-    logf("game image at %p, code %p + %zX", base, text, size);
+#ifndef TEST_GALLERY
+static void monitor() {
+    char prior[200]={};
+    for(;;) {
+        tickSaves();
 
-    // Find them all first; change nothing unless each is there exactly once, as in 1.0.2.1.
-    uint8_t* at[kSites] = {};
-    bool ok = true;
-    for (int i = 0; i < kSites; ++i) {
-        uint8_t* first = nullptr;
-        int n = findSite(g_sites[i], text, size, &first);
-        uint8_t now = first ? first[g_sites[i].at] : 0;
-        logf("%s: %d match(es)%s", g_sites[i].name, n, n == 1 ? "" : " (expected 1)");
-        if (n != 1 || now != g_sites[i].was) {
-            if (n == 1) logf("  its byte is %02Xh, expected %02Xh", now, g_sites[i].was);
-            ok = false;
-        } else {
-            at[i] = first + g_sites[i].at;
-            logf("  at game+%llX", (unsigned long long)(at[i] - base));
+        unsigned ready=0,active=0;
+        for(auto& slot:cache->slots) {
+            if(slot.state==3) ++ready;
+            if(slot.state==1) ++active;
         }
+        char msg[200];
+        sprintf_s(msg,"[MorePhotos] rows=%u request=%ld completed=%ld error=%ld ready=%u active=%u list=%ld releases=%ld protected=%ld",
+            *reinterpret_cast<unsigned*>(game+0x78cdb80),lastRequested,lastComplete,lastError,ready,active,returned,releases,prevented);
+        if(strcmp(msg,prior)) { logLine(msg); strcpy_s(prior,msg); }
+        scriptWait(maxShots>64 ? 0 : 200);
     }
-    if (!ok) {
-        logf("not the code this plugin knows (another game build?): nothing changed");
-        showNotification("More Photos: this game build isn't the one it knows, nothing changed");
-        for (;;) WAIT(1000);
-    }
-    for (int i = 0; i < kSites; ++i) {
-        if (writeByte(at[i], g_sites[i].now)) {
-            g_sites[i].where = at[i];
-            logf("%s: %02Xh -> %02Xh", g_sites[i].name, g_sites[i].was, g_sites[i].now);
-        } else {
-            logf("%s: couldn't write (error %lu)", g_sites[i].name, GetLastError());
-        }
-    }
-    bool all = true;
-    for (const Site& s : g_sites) all = all && s.where;
-    if (all) {
-        logf("photo limit is now %d per character", kLimit);
-        showNotification("More Photos: up to 64 photos per character");
-    } else {
-        restore();
-        showNotification("More Photos: couldn't change the limit, nothing changed");
-    }
-    for (;;) WAIT(1000);
 }
-
-}  // namespace
-
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        g_module = module;
-        char path[MAX_PATH];
-        DWORD n = GetModuleFileNameA(module, path, MAX_PATH);
-        if (n && n < MAX_PATH) {
-            if (char* slash = strrchr(path, '\\')) {
-                *(slash + 1) = 0;
-                snprintf(g_logPath, sizeof g_logPath, "%sMorePhotos.log", path);
-            }
-        }
-        unloadHandlerRegister(module, restore);
-        scriptRegister(module, scriptMain);
-    } else if (reason == DLL_PROCESS_DETACH) {
-        scriptUnregister(module);
+BOOL APIENTRY DllMain(HMODULE self,DWORD why,LPVOID) {
+    if(why!=DLL_PROCESS_ATTACH) return TRUE;
+    if(getGameVersion()!=1794606036 || !GetModuleHandleW(L"vise_core.dll")) return TRUE;
+    game=static_cast<Byte*>(getGameBase());
+    if(!game || *reinterpret_cast<unsigned*>(game+0x78cdb80) || *reinterpret_cast<unsigned*>(game+0x78cf0e8)) return TRUE;
+    for(uintptr_t n=0x10000000;n<0x70000000 && !cache;n+=65536) {
+        cache=static_cast<Cache*>(VirtualAlloc((void*)((uintptr_t)game-n),sizeof(Cache),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     }
+    // No hot unload while the queue or a game-owned texture references this cache.
+    if(!initProfile()) {logLine("[MorePhotos] Disabled. Check LARP_DATA_DIR, saves, storage and backup permissions.");return TRUE;}
+    HMODULE keep;
+    if(!cache || !prepare() || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+       reinterpret_cast<LPCSTR>(self),&keep) || !commit()) {
+        logLine("[MorePhotos] STOP: image mismatch or no cache");
+        return TRUE;
+    }
+    logLine("[MorePhotos] active, up to 63 photos per character, waiting for matching VISE save");
+
+    scriptRegister(self,monitor);
     return TRUE;
 }
+#else
+#include "test.inl"
+#endif
