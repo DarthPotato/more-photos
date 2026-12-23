@@ -4,6 +4,8 @@ Up to **63 photos each for Lucia and Jason** in GTA VI story mode, in the game's
 
 **0.4.2 preview** · [Published releases](https://github.com/DarthPotato/more-photos/releases) · [Source](https://github.com/DarthPotato/more-photos)
 
+**When Gallery is full, the camera stops saving new shots.** If the game offers to overwrite a photo, back out. To make room, delete a picture yourself in Gallery. Other saves share those files, so deleting a photo can remove it from older saves too.
+
 ## Changes in 0.4.2
 
 - Loading an older save now skips pictures whose two files are both gone. Other pictures keep their order. The saved list stays intact until you take or delete a photo. If you expected a picture to be there, exit before making edits and check your backups.
@@ -34,11 +36,11 @@ If you used the old 0.3 test version with more than 32 photos on one character, 
 
 ## Testing
 
-In the recovery test on LMB, two missing photos left Jason with 41 visible pictures. All 41 thumbnails loaded. The last picture opened, and a new shot brought the count to 42 after restarting. The offline tests also cover New Game, delayed files, unrelated mod data and incomplete pairs.
+In the recovery test on LMB, two missing photos left Jason with 41 visible pictures. All 41 thumbnails loaded. The last picture opened, and a new shot brought the count to 42 after restarting. Starting New Game from a save with 92 photos produced an empty, writable list and left all 184 original files unchanged. The offline tests also cover New Game, delayed files, unrelated mod data and incomplete pairs.
 
 Earlier 0.4 builds were tested on the following setups.
 
-- larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 63 photos each in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, the longer list back after a restart, and no photo overwritten at the limit.
+- larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 63 photos each in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, the longer list back after a restart, and three capture attempts at capacity with all 252 photo files unchanged.
 - VODKA 0.9.0 with VISE 0.9.7: installed from ViceMenu, data folder found by itself, 126 photos back from the save and all 63 loaded in the Gallery.
 - Not tested: deleting photos in the Gallery at the limit, and Jason's full Gallery with this version.
 
@@ -46,7 +48,7 @@ Earlier 0.4 builds were tested on the following setups.
 
 On first supported startup the plugin copies saves and storage into `MorePhotos-backup-v1` under the data folder. It leaves that snapshot alone on later runs. Keep a separate recent backup too. Your pictures are files shared by several slots. Deleting one can affect older saves.
 
-The ordinary save keeps up to 32 photos per person. VISE saves the full list of IDs with that slot. Keep both saves and storage together when moving to another PC. The file index can start evicting unlisted files at 255. Each photo needs two files, so the plugin stops early when the folder is crowded. Avoid accepting an overwrite prompt at capacity.
+The ordinary save keeps up to 32 photos per person. VISE saves the full list of IDs with that slot. Keep both saves and storage together when moving to another PC. The file index can start evicting unlisted files at 255. Each photo needs two files, so the plugin stops early when the folder is crowded.
 
 To uninstall, close the game and remove `MorePhotos.asi`. Only the stock subset will be visible. Saving without the plugin can lose the extra list. To undo a problem, close the game, move the current saves and storage to a safe place, and restore both folders from the same backup under `7952987A`. This rolls back progress to the backup date.
 
