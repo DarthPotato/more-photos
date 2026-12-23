@@ -34,7 +34,7 @@ To uninstall, close the game and remove `MorePhotos.asi`. Only the stock subset 
 
 If the count is wrong or photos are missing, exit without saving and check `vise.log` for `[MorePhotos]`. A missing or stale list, mismatched files or unavailable storage can prevent capture. Do not hot reload. The plugin stays loaded until exit.
 
-By DarthPotato, built with Claude (Anthropic's AI) and Codex (OpenAI).
+By DarthPotato and Claude.
 
 ## Build
 
