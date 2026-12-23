@@ -25,15 +25,4 @@ inline bool project(const Payload& state,Shot (&stock)[64]) {
     }
     return true;
 }
-template<class PairExists>
-bool recover(const Shot (&stock)[64],const void* data,size_t bytes,PairExists exists,Payload& out) {
-    if(!data || bytes!=sizeof(Payload)) return false;
-    Payload staged;
-    memcpy(&staged,data,bytes);
-    Shot expected[64];
-    if(!project(staged,expected) || memcmp(expected,stock,sizeof stock)) return false;
-    for(unsigned i=0;i<staged.count;++i) if(!exists(staged.shots[i])) return false;
-    out=staged;
-    return true;
-}
 }

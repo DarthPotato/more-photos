@@ -165,13 +165,15 @@ int main(int argc,char** argv) {
     blob::reset();
     // As in the game, the first import can precede the first script tick.
     blob::set_late_reader([](const std::string& slot,const std::string& name,std::string& data){
+        if(name=="unrelated") return vise::core::SaveBlobLateRead::absent;
         assert(slot=="SARC0015" && name==blobName);
         data=latePayload;
         return vise::core::SaveBlobLateRead::found;
     });
     Payload p={1,91,{}};
     for(unsigned i=0;i<91;++i) p.shots[i]={3000u-i,i<48?18u:17u};
-    const bool verifySlot=argc==3 && !strcmp(argv[1],"--verify");
+    const bool checkMissing=argc==3 && !strcmp(argv[1],"--verify-missing");
+    const bool verifySlot=checkMissing || (argc==3 && !strcmp(argv[1],"--verify"));
     assert(argc<=2 || verifySlot);
     if(argc>=2) {
         FILE* f=nullptr;
@@ -179,8 +181,7 @@ int main(int argc,char** argv) {
         assert(fread(&p,1,sizeof p,f)==sizeof p && fgetc(f)==EOF);
         fclose(f);
         assert(p.count<=maxShots && (verifySlot || p.count==91));
-        for(unsigned i=0;i<p.count;++i) assert(pairOnDisk(p.shots[i]));
-        printf("PASS %u private pairs in the separate profile\n",p.count);
+        if(!checkMissing) for(unsigned i=0;i<p.count;++i) assert(pairOnDisk(p.shots[i]));
     }
     SaveBlock stock;
     assert(projectSave(p,stock));
@@ -188,7 +189,17 @@ int main(int argc,char** argv) {
     load(stock,latePayload);
     assert(argc>=2 ? syncPhotos(pairOnDisk) : syncPhotos(all));
     if(verifySlot) {
-        // slot120.js checks the physical game block against the projection.
+        if(checkMissing) {
+            Payload expected{1,0,{}};
+            for(unsigned i=0;i<p.count;++i) {
+                auto state=inspectPair(p.shots[i]);
+                assert(state!=PairState::invalid);
+                if(state==PairState::ready) expected.shots[expected.count++]=p.shots[i];
+            }
+            assert(expected.count+2==p.count);
+            p=expected;
+        }
+        printf("PASS %u private pairs in the separate profile\n",p.count);
         // Exercise both lists with the real saved IDs, without adding fixture shots.
         for(int pass=0;pass<2;++pass) {
             assert(!readOnly() && usedRows()==2*p.count);
@@ -245,9 +256,38 @@ int main(int argc,char** argv) {
     load(save(),written()); assert(syncPhotos(all) && usedRows()==182);
     puts("PASS capture and delete over row 128, partial-pair save, repeated load");
     load(stock,extra);
-    assert(!syncPhotos([&](Shot s){return s.id!=p.shots[90].id;}) && readOnly());
+    auto invalid=[](Shot){return PairState::invalid;};
+    auto missing=[](Shot){return PairState::missing;};
+    assert(!syncPhotos([&](Shot s){return s.id!=p.shots[90].id;},invalid) && readOnly());
     updateLabels(18); assert(label.empty() && warning.empty());
     assert(usedRows()==128);
+    load(stock,extra);
+    assert(!syncPhotos([](Shot){return false;},missing) && readOnly());
+    // A different save deleted one photo in the vanilla subset and one
+    // beyond 32. Try loading before and after the game prunes the first.
+    auto retained=[&](Shot s){return s.id!=p.shots[1].id && s.id!=p.shots[90].id;};
+    Payload surviving{1,0,{}};
+    for(unsigned i=0;i<p.count;++i)
+        if(retained(p.shots[i])) surviving.shots[surviving.count++]=p.shots[i];
+    for(bool pruned:{false,true}) {
+        load(stock,extra);
+        if(pruned) {Row x=stock.rows[2],y=stock.rows[3];remove(&x);remove(&y);}
+        assert(syncPhotos(retained,missing) && !readOnly() && usedRows()==178);
+        checkList(18,surviving);checkList(17,surviving);
+        auto intact=save();
+        assert(!memcmp(&stock,&intact,sizeof stock) && written()==extra);
+        // A new edit must commit matching lists that reload without the deleted photos.
+        indexed=178;add(891234,18);
+        auto revised=save();auto revisedData=written();
+        assert(revisedData!=extra);
+        load(revised,revisedData);
+        assert(syncPhotos(retained,missing) && usedRows()==180);
+        assert(find(891234) && !find(p.shots[1].id) && !find(p.shots[90].id));
+    }
+    load(stock,extra);
+    Row unexpected=stock.rows[0],other=stock.rows[1];remove(&unexpected);remove(&other);
+    assert(!syncPhotos(retained,missing) && readOnly());
+    puts("PASS cross-save deletions, untouched original, edit and reload, unexpected loss rejected");
     load(stock,next); assert(!syncPhotos(all) && readOnly());
     load(stock,extra.substr(1)); assert(!syncPhotos(all) && readOnly());
     load(stock,extra); assert(syncPhotos(all));
@@ -287,4 +327,51 @@ int main(int argc,char** argv) {
     load(single,singleBytes);assert(syncPhotos(all) && usedRows()==126);
     assert(single.rows[63].id==32 && !single.rows[64].id);
     puts("PASS fresh slot and stock projection");
+    // Timeouts must leave the last known-good projection and VISE payload intact.
+    auto insert=reinterpret_cast<void(*)(Row*)>(game+0x2893b20);
+    Row wide{234567,0x411},thumb{234567,0x811};
+    insert(&wide);assert(!syncPhotos(all) && !readOnly());
+    const auto since=session.missingSince;
+    assert(since);
+    insert(&thumb);
+    auto delayed=[&](Shot s){return s.id!=wide.id;};
+    assert(!syncPhotos(delayed));
+    assert(!pendingPhoto(since+19999) && !readOnly());
+    assert(!pendingPhoto(since+20000) && readOnly() && !guardedErase(nullptr));
+    auto blocked=save();
+    assert(!memcmp(&blocked,&single,sizeof single) && written()==singleBytes);
+    assert(syncPhotos(all) && !readOnly() && !session.missingSince);
+    assert(usedRows()==128 && written()!=singleBytes);
+    puts("PASS late file, 20-second timeout, checkpoint and recovery");
+    const auto gen=session.generation;
+    assert(vise::core::save_blob_set("unrelated",gen,"ok",2)==SaveBlobStatus::ok);
+    clearPhotos();startEmpty(0,1000);startEmpty(17,2000);startEmpty(17,4999);
+    assert(readOnly());
+    startEmpty(17,5000);
+    assert(!readOnly() && usedRows()==0 && session.generation==gen);
+    std::map<std::string,std::string> blobs;
+    std::vector<std::string> erases;
+    blob::to_write(blobs,erases);
+    assert(blobs.at("unrelated")=="ok");
+    Payload blank{1,0,{}};
+    assert(written()==std::string((const char*)&blank,sizeof blank));
+    indexed=0;add(987601,17);
+    load(save(),written());assert(syncPhotos(all) && usedRows()==2 && find(987601));
+    clearPhotos();startEmpty(18,1000);
+    blob::read_begins();
+    blob::loaded("SARC0006",{{blobName,extra}},123456789);
+    startEmpty(18,10000);
+    assert(readOnly() && written()==extra);
+    importPhotos(&stock);assert(syncPhotos(all) && usedRows()==182);
+    blob::reset();clearPhotos();startEmpty(17,1000);startEmpty(17,4000);
+    assert(!readOnly());indexed=0;add(987602,17);
+    assert(usedRows()==2 && find(987602));
+    clearPhotos();clearPhotos();startEmpty(17,5000);startEmpty(17,8000);
+    assert(!readOnly() && !usedRows());
+    assert(written()==std::string((const char*)&blank,sizeof blank));
+    // A different payload in the same generation must survive a reset.
+    assert(vise::core::save_blob_set(blobName,session.generation,extra.data(),extra.size())==SaveBlobStatus::ok);
+    clearPhotos();startEmpty(17,9000);startEmpty(17,13000);
+    assert(readOnly() && written()==extra);
+    puts("PASS new game, no prior save, unrelated mod preserved, pending slot import");
 }

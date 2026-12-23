@@ -1,4 +1,4 @@
-// More Photos 0.4.1 for 1.0.2.1, VISE Game UI with ViceHook compatibility.
+// More Photos 0.4.2 for 1.0.2.1, VISE Game UI with ViceHook compatibility.
 #include <initializer_list>
 #include "main.h"
 #include <cassert>
@@ -237,23 +237,45 @@ static void monitor() {
         scriptWait(maxShots>64 ? 0 : 200);
     }
 }
-BOOL APIENTRY DllMain(HMODULE self,DWORD why,LPVOID) {
+// The mod stays off: say why, in the log and in the game.
+static const char* offReason;
+static void sayOff() {
+    scriptWait(15000);
+    showNotification(offReason);
+    for(;;) scriptWait(60000);
+}
+static BOOL off(HMODULE self,const char* why) {
+    offReason=why;
+    char line[300];
+    sprintf_s(line,"[MorePhotos] Off. %s",why);
+    logLine(line);
+    scriptRegister(self,sayOff);
+    return TRUE;
+}
+BOOL APIENTRY DllMain(HMODULE self,DWORD why,LPVOID reserved) {
+    if(why==DLL_PROCESS_DETACH && !reserved) scriptUnregister(self);
     if(why!=DLL_PROCESS_ATTACH) return TRUE;
-    if(getGameVersion()!=1794606036 || !GetModuleHandleW(L"vise_core.dll")) return TRUE;
+    if(getGameVersion()!=1794606036) return off(self,"More Photos is made for game version 1.0.2.1 only.");
+    if(!GetModuleHandleW(L"vise_core.dll")) return off(self,"More Photos needs VISE (0.9.7 or newer).");
     game=static_cast<Byte*>(getGameBase());
-    if(!game || *reinterpret_cast<unsigned*>(game+0x78cdb80) || *reinterpret_cast<unsigned*>(game+0x78cf0e8)) return TRUE;
+    if(!game) return TRUE;
+    if(!memcmp(game+0x2885c30,"\x48\xb8",2))
+        return off(self,"More Photos found an existing Gallery hook. Restart the game and check for duplicate plugins.");
+    if(*reinterpret_cast<unsigned*>(game+0x78cdb80) || *reinterpret_cast<unsigned*>(game+0x78cf0e8))
+        return off(self,"More Photos: restart the game to switch it on.");
     for(uintptr_t n=0x10000000;n<0x70000000 && !cache;n+=65536) {
         cache=static_cast<Cache*>(VirtualAlloc((void*)((uintptr_t)game-n),sizeof(Cache),MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     }
     // No hot unload while the queue or a game-owned texture references this cache.
-    if(!initProfile()) {logLine("[MorePhotos] Disabled. The data folder in use was not found, or the backup failed. If your launcher keeps its data in a place of its own, set LARP_DATA_DIR to it.");return TRUE;}
+    if(!cache) return off(self,"More Photos couldn't allocate memory. Restart the game.");
+    if(!prepare()) return off(self,"More Photos couldn't verify the game code. Check the game version and other Gallery mods.");
+    if(!initProfile()) return off(self,"More Photos couldn't locate or back up your data folder. Check the install guide.");
     HMODULE keep;
-    if(!cache || !prepare() || !GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+    if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
        reinterpret_cast<LPCSTR>(self),&keep) || !commit()) {
-        logLine("[MorePhotos] STOP: image mismatch or no cache");
-        return TRUE;
+        return off(self,"More Photos couldn't start. Restart the game and check vise.log.");
     }
-    logLine("[MorePhotos] 0.4.1 active, up to 63 photos per character, waiting for matching VISE save");
+    logLine("[MorePhotos] 0.4.2 active, up to 63 photos per character, waiting for matching VISE save");
 
     scriptRegister(self,monitor);
     return TRUE;

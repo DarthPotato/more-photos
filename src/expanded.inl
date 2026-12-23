@@ -8,6 +8,9 @@ enum class Phase { waiting, imported, active, fault };
 struct Session {
     Phase phase=Phase::waiting;
     uint64_t generation=0;
+    uint64_t missingSince=0, started=0;
+    bool cleared=false, notified=false;
+    Payload stored{};
     SaveBlock committed{};
     Payload accepted{};
 };
@@ -46,11 +49,16 @@ bool projectSave(const Payload& p,SaveBlock& out) {
 }
 void clearPhotos() {
     Locked lock;
+    const auto previous=session.generation;
+    const auto previousList=session.stored;
     InterlockedExchange(&writable,0);
     InterlockedExchange(&gridOpen,0);
     publishCount(0);
     memset(cache->photos,0,sizeof cache->photos);
     session={};
+    session.cleared=true;
+    session.generation=previous;
+    session.stored=previousList;
     session.committed.length=128;
 }
 void importPhotos(const SaveBlock* in) {
@@ -116,19 +124,26 @@ bool bindUI() {
     ui=info;
     return true;
 }
-bool pairOnDisk(Shot s) {
+enum class PairState { ready, missing, invalid };
+PairState inspectPair(Shot s) {
+    unsigned missing=0;
     for(unsigned k:{8u,4u}) {
         wchar_t path[MAX_PATH];
         wchar_t name[64];
         swprintf_s(name,L"storage\\GA%u%02x_%u",k,s.character,s.id);
-        if(!sub(path,profile,name)) return false;
+        if(!sub(path,profile,name)) return PairState::invalid;
         WIN32_FILE_ATTRIBUTE_DATA info{};
-        if(!GetFileAttributesExW(path,GetFileExInfoStandard,&info) ||
-           info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT) ||
-           info.nFileSizeHigh || info.nFileSizeLow!=(k==8 ? 213724u:318580u)) return false;
+        if(!GetFileAttributesExW(path,GetFileExInfoStandard,&info)) {
+            if(GetLastError()!=ERROR_FILE_NOT_FOUND) return PairState::invalid;
+            ++missing;
+            continue;
+        }
+        if(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT) ||
+           info.nFileSizeHigh || info.nFileSizeLow!=(k==8 ? 213724u:318580u)) return PairState::invalid;
     }
-    return true;
+    return missing==2 ? PairState::missing : missing ? PairState::invalid : PairState::ready;
 }
+bool pairOnDisk(Shot s) {return inspectPair(s)==PairState::ready;}
 bool failClosed() {
 #ifndef TEST_GALLERY
     logLine("[MorePhotos] Restore or write failed. Exit without saving and check the backup.");
@@ -140,61 +155,121 @@ bool failClosed() {
 bool setBlob(uint64_t gen,const Payload& p) {
     return ui.save_data_set(ui.ctx,blobName,gen,(const char*)&p,sizeof p)==VISE_OK;
 }
-template<class Exists>
-bool syncPhotos(Exists exists) {
+// Pause-menu New Game clears the game table without importing a save.
+// Do not call VISE's global reset. It also clears unrelated plugins' state.
+static void startEmpty(unsigned ch,uint64_t now) {
+    Locked lock;
+    if(session.phase!=Phase::waiting || !session.cleared) return;
+    if((ch!=17 && ch!=18) || usedRows() || gridOpen ||
+       *reinterpret_cast<volatile unsigned*>(game+0x78cf0e8)) {
+        session.started=0;
+        return;
+    }
+    if(!session.started) {session.started=now;return;}
+    if(now-session.started<3000 || !bindUI()) return;
+    Payload prior{};
+    uint64_t gen=0;
+    uint32_t size=0;
+    int32_t present=-1;
+    if(ui.save_data_get(ui.ctx,blobName,&gen,(char*)&prior,sizeof prior,&size,&present)!=VISE_OK ||
+       present<0) return;
+    // Only retire a list from the Gallery we actually cleared. A different
+    // list may belong to a load in progress, even if its generation is zero.
+    if(present && (session.stored.version!=1 || gen!=session.generation || size!=sizeof prior ||
+        memcmp(&prior,&session.stored,sizeof prior))) return;
+    Payload empty{1,0,{}};
+    if(present && !setBlob(gen,empty)) return;
+    session.stored=present?empty:Payload{};
+    session.generation=gen;
+    session.accepted=empty;
+    session.phase=Phase::active;
+    session.started=0;
+    InterlockedExchange(&writable,1);
+}
+static bool pendingPhoto(uint64_t now) {
+    if(!session.missingSince) session.missingSince=now;
+    if(now-session.missingSince>=20000) InterlockedExchange(&writable,0);
+    return false;
+}
+template<class Exists, class Inspect=decltype(&inspectPair)>
+bool syncPhotos(Exists exists,Inspect inspect=inspectPair) {
     if(!bindUI()) return false;
     Locked lock;
     if(session.phase==Phase::waiting || session.phase==Phase::fault) return false;
     if(*reinterpret_cast<volatile unsigned*>(game+0x78cf0e8)!=0) return false;
     const unsigned n=usedRows();
     Payload live{};
-    if(!snapshot(cache->photos,n,live)) return false;
+    if(!snapshot(cache->photos,n,live))
+        return session.phase==Phase::active ? pendingPhoto(GetTickCount64()) : false;
     const bool initial=session.phase==Phase::imported;
-    if(!initial && !memcmp(&live,&session.accepted,sizeof live)) return true;
+    const bool unchanged=!initial && !memcmp(&live,&session.accepted,sizeof live);
+    if(unchanged && !readOnly()) {session.missingSince=0;return true;}
     Payload payload{};
     uint64_t gen=0;
     uint32_t size=0;
     int32_t present=-1;
     if(ui.save_data_get(ui.ctx,blobName,&gen,(char*)&payload,sizeof payload,&size,&present)!=VISE_OK ||
-       !gen || present<0) {
+       (!gen && initial) || present<0) {
         InterlockedExchange(&writable,0);
         return false;
     }
     SaveBlock front{};
     if(!projectSave(live,front)) return failClosed();
     if(initial) {
-        if(memcmp(front.rows,session.committed.rows,sizeof front.rows)) return failClosed();
-        Shot stock[64];
-        if(!overflow::project(live,stock)) return failClosed();
-        if(!present) {
-            payload=live;
-            size=sizeof payload;
+        // Validate the complete, original projection before considering any
+        // deletions. The game may already have pruned missing IDs in memory.
+        if(!present) {payload=live;size=sizeof payload;}
+        SaveBlock original{};
+        if(size!=sizeof payload || !projectSave(payload,original) ||
+           memcmp(original.rows,session.committed.rows,sizeof original.rows)) return failClosed();
+        Payload kept{1,0,{}};
+        unsigned seen[2]={}, cursor=0;
+        for(unsigned i=0;i<payload.count;++i) {
+            auto s=payload.shots[i];
+            bool missing=!exists(s);
+            if(missing && (!present || inspect(s)!=PairState::missing)) return failClosed();
+            if(++seen[s.character-17]<=32) {
+                if(cursor<live.count && live.shots[cursor].id==s.id &&
+                   live.shots[cursor].character==s.character) ++cursor;
+                else if(!missing) return failClosed();
+            }
+            if(!missing) kept.shots[kept.count++]=s;
         }
-        Payload restored{};
-        if(!overflow::recover(stock,&payload,size,exists,restored)) return failClosed();
-        // Only append unseen pairs. The first 32 per person stay in place,
-        // and each person's original order survives the append.
-        unsigned seen[2]={}, next=n/2;
-        Row staged[maxRows]={};
-        memcpy(staged,cache->photos,n*sizeof(Row));
-        for(unsigned i=0;i<restored.count;++i) {
-            auto s=restored.shots[i];
-            if(++seen[s.character-17]>32) setRows(staged,next++,s);
-        }
-        if(next!=restored.count || !snapshot(staged,next*2,live)) return failClosed();
-        if(usedRows()!=n || memcmp(staged,cache->photos,n*sizeof(Row)) ||
+        if(cursor!=live.count || (payload.count && !kept.count)) return failClosed();
+        Payload current{};
+        if(usedRows()!=n || !snapshot(cache->photos,n,current) || memcmp(&current,&live,sizeof live) ||
            *reinterpret_cast<volatile unsigned*>(game+0x78cf0e8) || gridOpen) return false;
-        memcpy(cache->photos+n,staged+n,(next*2-n)*sizeof(Row));
-        publishCount(next*2);
+        // Keep the original save and VISE data intact until a real edit.
+        front=session.committed;
+        session.stored=present?payload:Payload{};
+        live=kept;
+        Row staged[maxRows]={};
+        for(unsigned i=0;i<live.count;++i) setRows(staged,i,live.shots[i]);
+        memcpy(cache->photos,staged,sizeof staged);
+        publishCount(live.count*2);
+#ifndef TEST_GALLERY
+        if(kept.count!=payload.count)
+            logLine("[MorePhotos] Skipped missing file pairs. Original saved list retained until a photo edit.");
+#endif
         session.generation=gen;
         session.phase=Phase::active;
     } else {
         if(session.generation!=gen) return failClosed();
-        for(unsigned i=0;i<live.count;++i) if(!exists(live.shots[i])) return false;
+        if(unchanged) {
+            session.missingSince=0;
+            session.notified=false;
+            InterlockedExchange(&writable,1);
+            return true;
+        }
+        for(unsigned i=0;i<live.count;++i)
+            if(!exists(live.shots[i])) return pendingPhoto(GetTickCount64());
         if(!setBlob(gen,live)) return failClosed();
+        session.stored=live;
     }
     session.committed=front;
     session.accepted=live;
+    session.missingSince=0;
+    session.notified=false;
     InterlockedExchange(&writable,1);
     return true;
 }
@@ -236,10 +311,34 @@ static unsigned currentCharacter() {
         return reinterpret_cast<unsigned(*)(bool)>(game+0x28bf990)(false)&0xff;
     } __except(EXCEPTION_EXECUTE_HANDLER) {return 0;}
 }
+static void explain(uint64_t now) {
+    const char* message=nullptr;
+    {
+        Locked lock;
+        if(session.notified) return;
+        if(session.phase==Phase::fault)
+            message="More Photos couldn't load or save the photo list. Exit without saving and check your backup.";
+        else if(session.phase==Phase::active && readOnly() && session.missingSince)
+            message="More Photos is waiting for a photo file. Capture paused. Check disk space before saving.";
+        else if(session.phase==Phase::imported) {
+            if(!session.started) session.started=now;
+            if(now-session.started>=30000)
+                message="More Photos can't read this save. Check VISE 0.9.7 and your photo files before saving.";
+        }
+        if(!message) return;
+        session.notified=true;
+    }
+    logLine(message);
+    showNotification(message);
+}
 void tickSaves() {
     static char prior[200]={};
+    const auto now=GetTickCount64();
+    const auto current=currentCharacter();
+    startEmpty(current,now);
     syncPhotos(pairOnDisk);
-    const auto ch=readOnly()?0:currentCharacter();
+    explain(now);
+    const auto ch=readOnly()?0:current;
     updateLabels(ch);
     char msg[200];
     {

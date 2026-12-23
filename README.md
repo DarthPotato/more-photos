@@ -2,7 +2,13 @@
 
 Up to **63 photos each for Lucia and Jason** in GTA VI story mode, in the game's own Gallery. The normal limit is 32. No extra app: use the phone's Camera and Gallery as always. The limit can be lower if other saves left many files in the shared photo folder.
 
-**0.4.1 beta** · [Download](https://github.com/DarthPotato/more-photos/releases/tag/v0.4.1) · [Source](https://github.com/DarthPotato/more-photos)
+**0.4.2 preview** · [Published releases](https://github.com/DarthPotato/more-photos/releases) · [Source](https://github.com/DarthPotato/more-photos)
+
+## Changes in 0.4.2
+
+- Loading an older save now skips pictures whose two files are both gone. Other pictures keep their order. The saved list stays intact until you take or delete a photo. If you expected a picture to be there, exit before making edits and check your backups.
+- If a picture is incomplete or unreadable on load, the plugin blocks capture. If a new picture stays incomplete for 20 seconds, capture pauses and you get a warning. If the files arrive late, capture can resume.
+- New Game can start an empty Gallery without resetting other mods' save data. The plugin also displays setup and restart warnings in game.
 
 ## Install
 
@@ -10,7 +16,7 @@ You need [VISE 0.9.7](https://github.com/letilav0/VISE/releases/tag/v0.9.7) and 
 
 **With ViceMenu:**
 
-1. Download `more-photos-0.4.1.zip` to your Downloads folder and leave it zipped.
+1. Put `more-photos-0.4.2.zip` in your Downloads folder and leave it zipped.
 2. In the game, open **ViceMenu > Mods > Install from a zip** and pick it.
 3. Close the game completely and start it again. The mod can't switch on while a save is loaded.
 
@@ -26,7 +32,11 @@ The mod finds your data folder by itself, in the same places the launchers look.
 
 If you used the old 0.3 test version with more than 32 photos on one character, use a normal save for this beta. It doesn't read the old format.
 
-## What was tested
+## Testing
+
+In the recovery test on LMB, two missing photos left Jason with 41 visible pictures. All 41 thumbnails loaded. The last picture opened, and a new shot brought the count to 42 after restarting. The offline tests also cover New Game, delayed files, unrelated mod data and incomplete pairs.
+
+Earlier 0.4 builds were tested on the following setups.
 
 - larp-more-better 0.8.1 with VISE 0.9.7, on a copy of a real save: 63 photos each in one save, all 63 of Lucia's loaded in the Gallery, a new photo taken and saved, the longer list back after a restart, and no photo overwritten at the limit.
 - VODKA 0.9.0 with VISE 0.9.7: installed from ViceMenu, data folder found by itself, 126 photos back from the save and all 63 loaded in the Gallery.
