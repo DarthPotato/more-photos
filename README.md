@@ -9,18 +9,23 @@ larp-more-better). Not affiliated with Rockstar Games or Take-Two.
 
 ## Install
 
-Needs **ViceHook 0.10.1 or newer** in your layer's mods folder
-([releases](https://github.com/0x000NULL/vicehook/releases); Kerosene and ViceMenu installs already have it).
+You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.10.1 or newer (or VISE). Kerosene and ViceMenu installs already
+have ViceHook. Close the game first.
 
-- **Easiest:** download `more-photos-0.3.0.zip` from this repo's Releases, then run ViceHook's installer with it (from
-  ViceHook 0.14's release zip, in a command prompt in its folder): `install.bat -Mod path\to\more-photos-0.3.0.zip`. It puts
-  the plugin into every launcher's mods folder it finds. `install.bat -RemoveMod more-photos` takes it out again.
-- **By hand:** open the zip and copy `asi\MorePhotos.asi` into your layer's mods folder, next to `ViceHook.dll`.
+**Easiest:** download [`more-photos-0.3.0.zip`](https://github.com/DarthPotato/more-photos/releases/latest) and drop it, still zipped, onto
+`install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+
+**By hand, one file:** open the zip and copy `asi\MorePhotos.asi` into
+
+- your launcher's `mods` folder, next to `ViceHook.dll`, or
+- if you use VISE: its `plugins` folder, next to `vise_core.dll`.
+
+**Remove:** delete `MorePhotos.asi`, or run `install.bat -RemoveMod more-photos`.
 
 "More Photos: up to 64 photos per character" shows when it's on. Back up your photos first (your layer's
 `data\<id>\storage` folder: the `GA4*` and `GA8*` files).
 
-To remove it, delete `MorePhotos.asi`. Photos past 32 stay on disk; without the plugin the game won't take new ones
+Photos past 32 stay on disk; without the plugin the game won't take new ones
 until a character is back under 32.
 
 ## How it works
