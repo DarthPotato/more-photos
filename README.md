@@ -15,7 +15,7 @@ Keep up to **63 camera photos each for Lucia and Jason** in GTA VI story mode. U
    ```
 
    It must be the folder your launcher really uses. With the wrong one, extra photos won't be saved.
-4. Extract **MorePhotos.asi** into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
+4. Open the zip and copy `asi\MorePhotos.asi` into VISE's `plugins` folder. Keep only one copy. Restart the game and load your save.
 5. Open Gallery → My Photos. Check that your pictures are there before taking more. Save the game after leaving Camera. On first use, try a fresh manual slot and reload it.
 
 If you used the old 0.3 test version with more than 32 photos on one character, keep a separate backup and use a clean stock save for this beta. It does not import old mod formats or add unlisted files automatically.
